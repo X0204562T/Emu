@@ -84,6 +84,7 @@ public final class BhBannerToolsMenuRowClick implements Function1<Object, Object
         "Overlay",
         "Root",
         "Components",
+        "GSFG",
     };
     private static final String[] TILE_DRAWABLES = new String[] {
         "bh_bt_vibration",
@@ -93,6 +94,7 @@ public final class BhBannerToolsMenuRowClick implements Function1<Object, Object
         "bh_bt_overlay",
         "bh_bt_root",
         "bh_bt_components",
+        "bh_bt_overlay",   // GSFG tile reuses the overlay glyph (no new drawable needed)
     };
 
     // Tile indices that act on the CURRENT GAME (need a gameId in scope).
@@ -311,6 +313,11 @@ public final class BhBannerToolsMenuRowClick implements Function1<Object, Object
                     // Component Manager Activity (registered by
                     // componentManagerManifestPatch); global like GOG.
                     com.xj.winemu.components.BhComponentsMenu.open(host);
+                    break;
+                case 7:
+                    // GSFG 1.1 frame-gen settings (fixed x2..x6 / adaptive, engine install);
+                    // global, no game needed. Pure-Java dialog, see BhFrameGenMenus.
+                    com.xj.winemu.framegen.BhFrameGenMenus.show(host);
                     break;
                 default:
                     Log.w(TAG, "unknown dialog item index " + which);

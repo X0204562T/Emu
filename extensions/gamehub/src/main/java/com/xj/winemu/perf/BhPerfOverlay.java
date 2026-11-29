@@ -81,6 +81,13 @@ public final class BhPerfOverlay {
 
     public static void attach(final Activity activity) {
         if (activity == null) return;
+        // GSFG 1.1: session start (no-op unless the user enabled it). Runs before the
+        // overlay logic so a disabled overlay can never skip it; fully self-guarded.
+        try {
+            com.xj.winemu.framegen.BhFrameGenController.get().onSessionStart(activity);
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "gsfg session start failed", t);
+        }
         if (Looper.myLooper() != Looper.getMainLooper()) {
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { attach(activity); }
@@ -134,6 +141,11 @@ public final class BhPerfOverlay {
     }
 
     public static void revertAndDetach(final Activity activity) {
+        try {
+            com.xj.winemu.framegen.BhFrameGenController.get().onSessionEnd();
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "gsfg session end failed", t);
+        }
         // Revert hardware regardless of UI thread (controller hops to worker).
         try {
             BhPerfController.get().revertAll(null, null);
