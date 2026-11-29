@@ -118,7 +118,7 @@ jobs:
         run: |
           gh release download base-apk-631 \
             --pattern "GameHub_6.3.1.apk" \
-            --repo ${{ github.repository }} \
+            --repo The412Banner/bannerhub-revanced \
             --output GameHub_6.3.1.apk
 
       - name: Stage shared artifacts
@@ -155,16 +155,10 @@ jobs:
         # the bare "BannerHub v6" tag (Normal, Normal-GHL, Original) — they install
         # side-by-side via different package names, same pattern as the two AnTuTu
         # variants which share "BannerHub v6 AnTuTu".
+        # PRIVATE BUILD: only the side-by-side "Normal" variant (banner.hub). Fork releases do not
+        # copy base-apk-* assets, so the base APK is fetched from the upstream repo above.
         variant:
           - { name: Normal,         pkg: "banner.hub",                 label: "BannerHub v6" }
-          - { name: Normal-GHL,     pkg: "gamehub.lite",               label: "BannerHub v6" }
-          - { name: PuBG,           pkg: "com.tencent.ig",             label: "BannerHub v6 PuBG" }
-          - { name: AnTuTu,         pkg: "com.antutu.ABenchMark",      label: "BannerHub v6 AnTuTu" }
-          - { name: alt-AnTuTu,     pkg: "com.antutu.benchmark.full",  label: "BannerHub v6 AnTuTu" }
-          - { name: PuBG-CrossFire, pkg: "com.tencent.tmgp.cf",        label: "BannerHub v6 PuBG CrossFire" }
-          - { name: Ludashi,        pkg: "com.ludashi.aibench",        label: "BannerHub v6 Ludashi" }
-          - { name: Genshin,        pkg: "com.miHoYo.GenshinImpact",   label: "BannerHub v6 Genshin" }
-          - { name: Original,       pkg: "com.xiaoji.egggame",         label: "BannerHub v6" }
     steps:
       - name: Checkout
         # Needed so the apksigner step can read keystore/bannerhub.keystore.

@@ -1,0 +1,32 @@
+name: Apply GSFG zip
+
+# One-off helper: unzips bannerhub-gsfg-changed-files.zip (repo root) over the repo, deletes the zip,
+# commits and pushes. GITHUB_TOKEN may not modify .github/workflows/*, so that folder is excluded
+# (upload release.yml by hand through the web UI).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Unzip over the repo and push
+        run: |
+          set -e
+          Z=bannerhub-gsfg-changed-files.zip
+          if [ ! -f "$Z" ]; then echo "::error::$Z not found in the repo root - upload it first"; exit 1; fi
+          unzip -o "$Z" -x '.github/*'
+          rm -f "$Z"
+          git config user.name "gsfg-bot"
+          git config user.email "gsfg-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "Apply GSFG 1.1 x6 changes"
+          git push
+          git --no-pager show --stat --oneline HEAD
