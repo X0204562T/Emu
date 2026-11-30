@@ -20,10 +20,13 @@ no manifest or resource changes, so it cannot break the existing patches.
 
 ## How it works
 
-1. The pinned firmware (1.4.2) loads the frame-gen ICD from `usr/lib/libGameScopeVK.so`. **Install engine**
-   puts the new engine's bytes at that path (stock binary kept as `libGameScopeVK.so.bh_orig`). The launcher's ICD JSON
-   and env stay untouched. The engine is **not bundled**: import your own `libGameScopeV2.so` from GameHub ORI
-   (`files/usr/lib/`). It is validated (aarch64 ELF, Vulkan ICD, contains `GSFG 1.1`) before use.
+1. On-device capture (`gsfg_diag.sh`, map_files hash) showed that the 6.3.1 launcher points `VK_ICD_FILENAMES` at
+   `usr/share/vulkan/GameScopeVK_icd.json`, so the game really loads **`usr/lib/libGameScopeV2.so`** (firmware 1.4.2's older
+   engine); the legacy `libGameScopeVK.so` is still shipped. **Install engine** puts the new engine's bytes at BOTH paths
+   (whichever exist); each stock binary is kept as `<name>.bh_orig`. The launcher's ICD JSON and env stay untouched
+   (a `com.winemu` path in the JSON is redirected to the app's files dir by the launcher's VFS layer).
+   The engine is **not bundled**: import your own `libGameScopeV2.so` from GameHub ORI (`files/usr/lib/`, 1673504 bytes
+   for the build this was analysed on). It is validated (aarch64 ELF, Vulkan ICD, contains `GSFG 1.1`) before use.
 2. The engine mmaps the file named by `GAMESCOPE_CONTROL_PATH` (PROT_READ, MAP_SHARED) and reads it live.
    While a game session is alive and GSFG is enabled, the `:pcengine` process rewrites those 11 bytes once a second
    from your settings. No restart is needed to change multiplier / flow scale.
@@ -54,16 +57,16 @@ it measures GPU time with timestamp queries.
 
 1. Put `libGameScopeV2.so` (GameHub ORI) in `/sdcard/Download/` or in the app's `Android/data/<pkg>/files/`.
 2. Banner Tools → **GSFG** → Install engine → tick **Enable GSFG 1.1** → pick Fixed ×6 (or a preset).
-3. In the game's stock settings, turn frame generation on once (so the launcher creates the control file).
+3. In the game's stock settings, turn frame generation on once (so the launcher exports `GAMESCOPE_CONTROL_PATH`; confirmed on 6.3.1: `usr/etc/gamescope.control`).
 4. Start the game. Verify: `logcat -s gamescope` should show `GSFG 1.1 interpolation multiplier set to 6x`.
 
-Root one-liner if the app cannot read your copy (replace `<pkg>`):
-`su -c 'mkdir -p /data/data/<pkg>/files/bh_gsfg && cat /sdcard/Download/libGameScopeV2.so > /data/data/<pkg>/files/bh_gsfg/libGameScopeV2.so && chmod 644 /data/data/<pkg>/files/bh_gsfg/libGameScopeV2.so'`
+Prefer the app-specific folder shown in the dialog (`/sdcard/Android/data/<pkg>/files/`). If you copy into the app's private
+folder as root, do NOT leave `bh_gsfg` owned by root (settings could not be saved): `chown -R <app uid>:<app uid>` it.
 
 ## Rollback
 
-Dialog → **Restore stock**, or untick *Enable*. By hand:
-`cp usr/lib/libGameScopeVK.so.bh_orig usr/lib/libGameScopeVK.so`.
+Dialog → **Restore stock**, or untick *Enable*. By hand, for each of `libGameScopeV2.so` / `libGameScopeVK.so`:
+`cat usr/lib/<name>.bh_orig > usr/lib/<name>` (overwrites in place, keeps owner and SELinux label).
 
 ## PanVK / custom Mali drivers
 
@@ -76,5 +79,6 @@ Dialog → **Restore stock**, or untick *Enable*. By hand:
 
 * Control-block encoding, settings, `/proc` scanning, live writes and the engine installer are unit-tested off-device
   (54 checks, incl. validation of a real `libGameScopeV2.so`). The Android UI glue is type-checked against stubs only.
-* **Not yet run on a device.** Unknowns: whether the 6.3.1 launcher exports `GAMESCOPE_CONTROL_PATH` for its frame-gen path,
-  and whether the new engine's X11 present path is compatible with the 6.3.1 X server. Run `gsfg_diag.sh` to check both.
+* Verified on a device: the launcher exports `GAMESCOPE_CONTROL_PATH` and the in-app writer keeps the 11 bytes as set.
+  **Still unverified:** that the new engine's X11 present path works with the 6.3.1 X server (run `gsfg_diag.sh`; the
+  engine's own log lines show up in logcat tag `gamescope` and/or `Android/data/<pkg>/files/logs`).

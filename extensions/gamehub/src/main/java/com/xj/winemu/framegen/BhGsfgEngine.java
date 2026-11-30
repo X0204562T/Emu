@@ -18,12 +18,13 @@ import java.util.regex.Pattern;
  * Installs the GSFG 1.1 engine (GameHub's newer {@code libGameScopeV2.so}) into
  * the imagefs of the pinned firmware.
  *
- * <p>BannerHub v6 pins firmware 1.4.2, whose frame-gen ICD is
- * {@code usr/lib/libGameScopeVK.so} (the pre-GSFG engine). The Vulkan ICD JSON
- * that the launcher builds points at that file name, so the least invasive way
- * to run GSFG 1.1 is to put the new engine's bytes at that path — no env hook,
- * no ICD edit. The stock binary is kept as {@code libGameScopeVK.so.bh_orig}
- * and can be restored at any time.
+ * <p>BannerHub v6 pins firmware 1.4.2. On-device capture showed the 6.3.1 launcher
+ * points {@code VK_ICD_FILENAMES} at {@code usr/share/vulkan/GameScopeVK_icd.json},
+ * i.e. the game really loads {@code usr/lib/libGameScopeV2.so} (the pre-GSFG
+ * engine). The older {@code libGameScopeVK.so} ICD is still shipped and used by
+ * other launch paths. So the engine's bytes are put at BOTH paths (whichever
+ * exist) - no env hook, no ICD edit. Each stock binary is kept as
+ * {@code <name>.bh_orig} and can be restored at any time.
  *
  * <p>The new engine is NOT bundled: the user imports their own copy (from their
  * own GameHub install) into {@code <filesDir>/bh_gsfg/libGameScopeV2.so}.
@@ -32,7 +33,11 @@ import java.util.regex.Pattern;
  */
 public final class BhGsfgEngine {
 
-    public static final String TARGET_NAME = "libGameScopeVK.so";
+    /** The ICD the 6.3.1 launcher actually loads (measured via /proc/PID/map_files). */
+    public static final String PRIMARY_NAME   = "libGameScopeV2.so";
+    /** Legacy frame-gen ICD of the same firmware; kept in sync when present. */
+    public static final String SECONDARY_NAME = "libGameScopeVK.so";
+    public static final String[] TARGET_NAMES = { PRIMARY_NAME, SECONDARY_NAME };
     public static final String ORIG_SUFFIX = ".bh_orig";
     public static final String STAGED_NAME = "libGameScopeV2.so";
 
@@ -63,9 +68,19 @@ public final class BhGsfgEngine {
 
     public static File usrLib(File filesDir) { return new File(filesDir, "usr/lib"); }
 
-    public static File target(File filesDir) { return new File(usrLib(filesDir), TARGET_NAME); }
+    public static File target(File filesDir, String name) { return new File(usrLib(filesDir), name); }
 
-    public static File orig(File filesDir) { return new File(usrLib(filesDir), TARGET_NAME + ORIG_SUFFIX); }
+    public static File orig(File filesDir, String name) { return new File(usrLib(filesDir), name + ORIG_SUFFIX); }
+
+    /** Target engine files that exist in the imagefs right now. */
+    public static List<File> presentTargets(File filesDir) {
+        List<File> out = new ArrayList<File>();
+        for (String n : TARGET_NAMES) {
+            File t = target(filesDir, n);
+            if (t.isFile()) out.add(t);
+        }
+        return out;
+    }
 
     /** Places the user may have put the engine, first readable+valid wins. */
     public static List<File> importCandidates(File filesDir, File extFilesDir) {
@@ -110,7 +125,7 @@ public final class BhGsfgEngine {
                 + shortSha(dst) + ")");
     }
 
-    /** Put the staged engine at the frame-gen ICD path (backing up the stock binary once). */
+    /** Put the staged engine at every ICD path the launcher may load (backing up each stock binary once). */
     public static Result install(File filesDir) {
         File staged = stagedFile(filesDir);
         if (!looksLikeGsfg(staged)) {
@@ -122,40 +137,57 @@ public final class BhGsfgEngine {
             return new Result(false, "imagefs not found at " + libDir
                     + " - run a PC game once so the firmware extracts, then retry");
         }
-        File tgt = target(filesDir);
-        if (!tgt.isFile()) {
-            return new Result(false, TARGET_NAME + " is missing in " + libDir
-                    + " (this firmware may already ship the GSFG engine as libGameScopeV2.so - nothing to install)");
+        List<File> present = presentTargets(filesDir);
+        if (present.isEmpty()) {
+            return new Result(false, "neither " + PRIMARY_NAME + " nor " + SECONDARY_NAME + " found in " + libDir
+                    + " - nothing to replace (firmware not extracted yet?)");
         }
+        StringBuilder done = new StringBuilder();
         try {
-            File bak = orig(filesDir);
-            if (!bak.exists() && !sameContent(tgt, staged)) {
-                copyAtomic(tgt, bak);                       // keep the stock engine, once
+            for (File t : present) {
+                if (!sameContent(t, staged)) {
+                    File bak = orig(filesDir, t.getName());
+                    // t is a stock binary here (never our engine): keep it, and refresh the backup
+                    // after a firmware update replaced it with a different stock build
+                    if (!bak.exists() || !sameContent(bak, t)) copyAtomic(t, bak);
+                    copyAtomic(staged, t);
+                }
+                if (!sameContent(t, staged)) return new Result(false, "post-copy verification failed for " + t.getName());
+                if (done.length() > 0) done.append(", ");
+                done.append(t.getName());
             }
-            if (!sameContent(tgt, staged)) copyAtomic(staged, tgt);
         } catch (IOException e) {
             return new Result(false, "install failed: " + e.getMessage());
         }
-        if (!sameContent(tgt, staged)) return new Result(false, "post-copy verification failed");
-        return new Result(true, "GSFG 1.1 engine installed at " + tgt + " (sha " + shortSha(tgt) + ")");
+        return new Result(true, "GSFG 1.1 engine installed -> " + done + " (sha " + shortSha(staged) + ")");
     }
 
-    /** Put the stock engine back. */
+    /** Put every stock engine back (those that have a backup). */
     public static Result restore(File filesDir) {
-        File bak = orig(filesDir);
-        if (!bak.isFile()) return new Result(false, "no backup (" + bak.getName() + ") - stock engine was never replaced");
+        StringBuilder done = new StringBuilder();
         try {
-            copyAtomic(bak, target(filesDir));
+            for (String n : TARGET_NAMES) {
+                File bak = orig(filesDir, n);
+                if (!bak.isFile()) continue;
+                copyAtomic(bak, target(filesDir, n));
+                if (done.length() > 0) done.append(", ");
+                done.append(n);
+            }
         } catch (IOException e) {
             return new Result(false, "restore failed: " + e.getMessage());
         }
-        return new Result(true, "stock " + TARGET_NAME + " restored");
+        if (done.length() == 0) return new Result(false, "no backup found - the stock engines were never replaced");
+        return new Result(true, "stock engine restored: " + done);
     }
 
+    /** True when the staged engine exists and every present target already equals it. */
     public static boolean isInstalled(File filesDir) {
         File staged = stagedFile(filesDir);
-        File tgt = target(filesDir);
-        return staged.isFile() && tgt.isFile() && sameContent(tgt, staged);
+        if (!staged.isFile()) return false;
+        List<File> present = presentTargets(filesDir);
+        if (present.isEmpty()) return false;
+        for (File t : present) if (!sameContent(t, staged)) return false;
+        return true;
     }
 
     // ── diagnostics ──────────────────────────────────────────────────────
@@ -163,13 +195,13 @@ public final class BhGsfgEngine {
     public static String diagnose(File filesDir) {
         StringBuilder sb = new StringBuilder();
         File staged = stagedFile(filesDir);
-        File tgt = target(filesDir);
-        File bak = orig(filesDir);
         sb.append("staged engine : ").append(describe(staged)).append(looksLikeGsfg(staged) ? "  [valid GSFG 1.1]" : "").append('\n');
-        sb.append("frame-gen ICD : ").append(describe(tgt)).append(isInstalled(filesDir) ? "  [= GSFG engine]" : "").append('\n');
-        sb.append("stock backup  : ").append(describe(bak)).append('\n');
-        File v2 = new File(usrLib(filesDir), "libGameScopeV2.so");
-        sb.append("libGameScopeV2: ").append(describe(v2)).append("  (spoof/deep path)\n");
+        for (String n : TARGET_NAMES) {
+            File t = target(filesDir, n);
+            boolean same = staged.isFile() && t.isFile() && sameContent(t, staged);
+            sb.append(String.format(java.util.Locale.US, "%-14s: ", n)).append(describe(t)).append(same ? "  [= GSFG engine]" : "").append('\n');
+            sb.append("  stock backup: ").append(describe(orig(filesDir, n))).append('\n');
+        }
         for (String lib : REQUIRED_IMAGEFS_LIBS) {
             File f = new File(usrLib(filesDir), lib);
             sb.append("needs ").append(lib).append(" : ").append(f.exists() ? "present" : "MISSING").append('\n');
