@@ -29,7 +29,12 @@ public final class BhGsfgSettings {
     public int     multiplier     = 2;
     public int     targetFps      = BhGsfgControlBlock.DEFAULT_ADAPTIVE_TARGET;
     public float   flowScale      = 0.5f;
+    /** 0 = follow the in-game FPS limit; > 0 = override it with this value. */
     public int     sourceFpsLimit = 0;
+    /** false (default): the in-game frame-gen toggle decides on/off. true: always on. */
+    public boolean forceOn        = false;
+    /** true: leave flow scale / preset bytes to the in-game preset slider. */
+    public boolean flowFromStock  = false;
 
     public static File dir(File filesDir) {
         return new File(filesDir, DIR);
@@ -61,6 +66,8 @@ public final class BhGsfgSettings {
                                  BhGsfgControlBlock.DEFAULT_ADAPTIVE_TARGET), 15, 480);
         s.flowScale      = BhGsfgControlBlock.clampFlow(parseFloat(p.getProperty("flowScale"), 0.5f));
         s.sourceFpsLimit = clamp(parseInt(p.getProperty("sourceFpsLimit"), 0), 0, 480);
+        s.forceOn        = "true".equalsIgnoreCase(trim(p.getProperty("forceOn")));
+        s.flowFromStock  = "true".equalsIgnoreCase(trim(p.getProperty("flowFromStock")));
         return s;
     }
 
@@ -76,6 +83,8 @@ public final class BhGsfgSettings {
         p.setProperty("targetFps", String.valueOf(targetFps));
         p.setProperty("flowScale", String.format(java.util.Locale.US, "%.2f", flowScale));
         p.setProperty("sourceFpsLimit", String.valueOf(sourceFpsLimit));
+        p.setProperty("forceOn", String.valueOf(forceOn));
+        p.setProperty("flowFromStock", String.valueOf(flowFromStock));
         File tmp = new File(d, FILE + ".tmp");
         FileOutputStream out = null;
         try {
@@ -120,6 +129,8 @@ public final class BhGsfgSettings {
             adaptive = false; multiplier = 2; flowScale = 0.75f; sourceFpsLimit = 0;
         } else if ("performance".equals(name)) {
             adaptive = true; targetFps = 60; flowScale = 0.35f; sourceFpsLimit = 0;
+        } else if ("adaptive120".equals(name)) {
+            adaptive = true; targetFps = 120; flowScale = 0.5f; sourceFpsLimit = 0;
         } else if ("max6".equals(name)) {
             adaptive = false; multiplier = 6; flowScale = 0.35f; sourceFpsLimit = 0;
         } else { // "balanced"

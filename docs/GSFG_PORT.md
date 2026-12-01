@@ -27,9 +27,12 @@ no manifest or resource changes, so it cannot break the existing patches.
    (a `com.winemu` path in the JSON is redirected to the app's files dir by the launcher's VFS layer).
    The engine is **not bundled**: import your own `libGameScopeV2.so` from GameHub ORI (`files/usr/lib/`, 1673504 bytes
    for the build this was analysed on). It is validated (aarch64 ELF, Vulkan ICD, contains `GSFG 1.1`) before use.
-2. The engine mmaps the file named by `GAMESCOPE_CONTROL_PATH` (PROT_READ, MAP_SHARED) and reads it live.
-   While a game session is alive and GSFG is enabled, the `:pcengine` process rewrites those 11 bytes once a second
-   from your settings. No restart is needed to change multiplier / flow scale.
+2. The engine mmaps the file named by `GAMESCOPE_CONTROL_PATH` (PROT_READ, MAP_SHARED) and reads it live. The launcher's
+   in-game overlay writes the **same 11-byte layout** (verified: toggling frame generation wrote enable=0 / multiplier=4 into
+   bytes 2 / 8), so the `:pcengine` process does not overwrite the file: once a second it **merges** (see `BhGsfgMerge`):
+   the in-game toggle, ×2/×3 and FPS limit pass through; the in-game maximum (×4) becomes the multiplier configured in the
+   GSFG dialog (up to ×6); flow scale is ours unless "use the in-game preset" is chosen; Adaptive mode ignores the in-game
+   multiplier. The merge is idempotent, so nothing flaps and an already-matching file is never rewritten.
 3. With GSFG disabled the new code does nothing (stock behaviour).
 
 ### Control block (reverse-engineered from the engine's AArch64 code, little endian)
@@ -58,7 +61,7 @@ it measures GPU time with timestamp queries.
 1. Put `libGameScopeV2.so` (GameHub ORI) in `/sdcard/Download/` or in the app's `Android/data/<pkg>/files/`.
 2. Banner Tools → **GSFG** → Install engine → tick **Enable GSFG 1.1** → pick Fixed ×6 (or a preset).
 3. In the game's stock settings, turn frame generation on once (so the launcher exports `GAMESCOPE_CONTROL_PATH`; confirmed on 6.3.1: `usr/etc/gamescope.control`).
-4. Start the game. Verify: `logcat -s gamescope` should show `GSFG 1.1 interpolation multiplier set to 6x`.
+4. Start the game. Switch ×2 / ×3 / ×max live with the in-game overlay. Verify: `logcat -s gamescope` should show `GSFG 1.1 interpolation multiplier set to 6x`.
 
 Prefer the app-specific folder shown in the dialog (`/sdcard/Android/data/<pkg>/files/`). If you copy into the app's private
 folder as root, do NOT leave `bh_gsfg` owned by root (settings could not be saved): `chown -R <app uid>:<app uid>` it.
@@ -74,6 +77,13 @@ Dialog → **Restore stock**, or untick *Enable*. By hand, for each of `libGameS
   support from the **host** driver. Test with the stock driver first, then PanVK.
 * Adaptive mode needs GPU timestamp queries; on a driver without them use **Fixed**.
 * `.adpkg.zip` (meta.json + `libvulkan_panfrost.so`) is recognised by Components as a GPU driver.
+
+## Choosing a multiplier (measured on a Dimensity 8200 / Mali-G610 with PanVK)
+
+The host X server window runs at **120 Hz** (`host window config: ... framerate=120`), so output tops out near 115-120 fps.
+At ×6 the game itself is therefore held to roughly 20 fps (observed: base 11-22 fps, output 105-118 fps, GPU 36-80 %,
+i.e. the GPU waits on presents rather than being the limit). Pick the multiplier that lands near 120: about ×3 for a
+36 fps game, ×6 only for a ~20 fps game, or use the **Adaptive 120** preset and let the engine choose.
 
 ## Status / honesty
 

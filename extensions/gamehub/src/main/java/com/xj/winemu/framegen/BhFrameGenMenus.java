@@ -39,22 +39,24 @@ public final class BhFrameGenMenus {
     private static final int COL_ACCENT = 0xFF66C0F4;
 
     private static final String[] MODE_LABELS = {
-        "Fixed \u00d72", "Fixed \u00d73", "Fixed \u00d74", "Fixed \u00d75", "Fixed \u00d76",
+        "Max \u00d72", "Max \u00d73", "Max \u00d74", "Max \u00d75", "Max \u00d76",
         "Adaptive (target FPS, up to \u00d76)"
     };
     private static final int[] TARGET_FPS = { 30, 45, 60, 72, 90, 120, 144 };
     private static final float[] FLOW = { 0.25f, 0.35f, 0.50f, 0.60f, 0.75f, 1.00f };
     private static final String[] FLOW_LABELS = {
+        "Use the in-game preset (don't override)",
         "0.25  (fastest)", "0.35", "0.50  (balanced)", "0.60  (engine default)", "0.75", "1.00  (sharpest, slowest)"
     };
     private static final int[] SRC_LIMIT = { 0, 15, 20, 24, 25, 30, 40, 45, 60 };
     private static final String[] PRESET_LABELS = {
-        "Balanced  (\u00d72, flow 0.50)",
+        "Balanced  (max \u00d72, flow 0.50)",
+        "Adaptive 120  (engine picks \u00d72\u2013\u00d76 for 120 fps, flow 0.50)",
         "Performance  (adaptive 60 fps, flow 0.35)",
-        "Max \u00d76  (fixed \u00d76, flow 0.35)",
-        "Quality  (\u00d72, flow 0.75)"
+        "Max \u00d76  (flow 0.35)",
+        "Quality  (max \u00d72, flow 0.75)"
     };
-    private static final String[] PRESET_KEYS = { "balanced", "performance", "max6", "quality" };
+    private static final String[] PRESET_KEYS = { "balanced", "adaptive120", "performance", "max6", "quality" };
 
     private BhFrameGenMenus() {}
 
@@ -76,8 +78,9 @@ public final class BhFrameGenMenus {
 
             LinearLayout box = column(host);
             box.addView(body(host,
-                "GameHub's newer GameScope engine (GSFG 1.1): fixed \u00d72\u2013\u00d76 or adaptive up to \u00d76. "
-              + "Applies the next time a PC game starts; multiplier / flow scale then follow this screen live."));
+                "GameHub's newer GameScope engine (GSFG 1.1), up to \u00d76. The in-game overlay keeps control of on/off, "
+              + "\u00d72/\u00d73 and its FPS limit; its maximum (\u00d74) becomes the multiplier set here. "
+              + "Turn frame generation on in the game's own settings. Applies the next time a PC game starts."));
 
             if (installed) {
                 box.addView(colored(host, "Engine: GSFG 1.1 installed \u2713", COL_OK));
@@ -110,26 +113,32 @@ public final class BhFrameGenMenus {
             box.addView(sectionHeader(host, "Frame generation"));
             final String modeText = s.adaptive
                 ? "Adaptive: target " + s.targetFps + " fps (engine picks \u00d72\u2013\u00d76)"
-                : "Fixed \u00d7" + s.multiplier;
-            box.addView(row(host, "Mode", modeText, new View.OnClickListener() {
+                : "Max \u00d7" + s.multiplier + "  (in-game \u00d74 = \u00d7" + s.multiplier + ")";
+            box.addView(row(host, "Multiplier", modeText, new View.OnClickListener() {
                 @Override public void onClick(View v) { pickMode(host, fd, s); }
             }));
+            box.addView(row(host, "Frame generation on/off",
+                s.forceOn ? "Always on" : "Follow the in-game toggle",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickForceOn(host, fd, s); }
+                }));
             if (s.adaptive) {
                 box.addView(row(host, "Adaptive target FPS", String.valueOf(s.targetFps), new View.OnClickListener() {
                     @Override public void onClick(View v) { pickTarget(host, fd, s); }
                 }));
             }
             box.addView(row(host, "Flow scale (motion resolution)",
-                String.format(Locale.US, "%.2f  (%d%%)", s.flowScale, Math.round(s.flowScale * 100f)),
+                s.flowFromStock ? "Use the in-game preset"
+                    : String.format(Locale.US, "%.2f  (%d%%)", s.flowScale, Math.round(s.flowScale * 100f)),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickFlow(host, fd, s); }
                 }));
             box.addView(row(host, "Source FPS limit",
-                s.sourceFpsLimit == 0 ? "Off" : s.sourceFpsLimit + " fps",
+                s.sourceFpsLimit == 0 ? "Use the in-game limit" : s.sourceFpsLimit + " fps",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickSrcLimit(host, fd, s); }
                 }));
-            box.addView(row(host, "Presets (starting points)", "Balanced / Performance / Max \u00d76 / Quality",
+            box.addView(row(host, "Presets (starting points)", "Balanced / Adaptive 120 / Performance / Max \u00d76 / Quality",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickPreset(host, fd, s); }
                 }));
@@ -139,7 +148,7 @@ public final class BhFrameGenMenus {
                 }));
 
             box.addView(body(host,
-                "Tip: on PanVK or other custom drivers use Fixed mode first - Adaptive relies on GPU timestamp queries."));
+                "Tip: the host display runs at 120 Hz, so output tops out near 120 fps: \u00d76 only makes sense when the game itself runs at ~20 fps or less (try \u00d73 or Adaptive 120). On PanVK or other custom drivers start with a fixed Max \u00d7N - Adaptive relies on GPU timestamp queries."));
 
             ScrollView sv = new ScrollView(host);
             sv.addView(box);
@@ -202,13 +211,20 @@ public final class BhFrameGenMenus {
     }
 
     private static void pickFlow(final Activity host, final File fd, final BhGsfgSettings s) {
-        int checked = -1;
-        for (int i = 0; i < FLOW.length; i++) if (Math.abs(FLOW[i] - s.flowScale) < 0.005f) checked = i;
+        int checked = s.flowFromStock ? 0 : -1;
+        if (!s.flowFromStock) {
+            for (int i = 0; i < FLOW.length; i++) if (Math.abs(FLOW[i] - s.flowScale) < 0.005f) checked = i + 1;
+        }
         new AlertDialog.Builder(host)
             .setTitle("Flow scale")
             .setSingleChoiceItems(FLOW_LABELS, checked, new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int which) {
-                    s.flowScale = FLOW[which];
+                    if (which == 0) {
+                        s.flowFromStock = true;
+                    } else {
+                        s.flowFromStock = false;
+                        s.flowScale = FLOW[which - 1];
+                    }
                     s.save(fd);
                     d.dismiss();
                     render(host);
@@ -221,7 +237,7 @@ public final class BhFrameGenMenus {
         String[] labels = new String[SRC_LIMIT.length];
         int checked = -1;
         for (int i = 0; i < SRC_LIMIT.length; i++) {
-            labels[i] = SRC_LIMIT[i] == 0 ? "Off" : SRC_LIMIT[i] + " fps";
+            labels[i] = SRC_LIMIT[i] == 0 ? "Use the in-game limit" : SRC_LIMIT[i] + " fps";
             if (SRC_LIMIT[i] == s.sourceFpsLimit) checked = i;
         }
         new AlertDialog.Builder(host)
@@ -229,6 +245,21 @@ public final class BhFrameGenMenus {
             .setSingleChoiceItems(labels, checked, new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int which) {
                     s.sourceFpsLimit = SRC_LIMIT[which];
+                    s.save(fd);
+                    d.dismiss();
+                    render(host);
+                }
+            })
+            .show();
+    }
+
+    private static void pickForceOn(final Activity host, final File fd, final BhGsfgSettings s) {
+        String[] labels = { "Follow the in-game toggle", "Always on (ignore the in-game toggle)" };
+        new AlertDialog.Builder(host)
+            .setTitle("Frame generation on/off")
+            .setSingleChoiceItems(labels, s.forceOn ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int which) {
+                    s.forceOn = (which == 1);
                     s.save(fd);
                     d.dismiss();
                     render(host);

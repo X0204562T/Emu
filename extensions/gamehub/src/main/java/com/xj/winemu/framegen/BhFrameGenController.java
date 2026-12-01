@@ -111,7 +111,6 @@ public final class BhFrameGenController {
     void tick(File fd) {
         BhGsfgSettings s = BhGsfgSettings.load(fd);          // re-read: live changes
         if (!s.enabled) return;
-        byte[] want = s.toBlock().toBytes();
         List<BhGsfgProcScan.Target> targets = BhGsfgProcScan.find(procRoot);
         if (targets.isEmpty()) {
             quietLog("no game process with a GameScope control path yet");
@@ -124,6 +123,7 @@ public final class BhFrameGenController {
                     quietLog("control file does not exist yet: " + t.controlPath);
                     continue;
                 }
+                byte[] want = BhGsfgMerge.merge(s, readCurrent(f));
                 boolean changed = writeIfDifferent(f, want);
                 String key = t.pid + ":" + t.controlPath;
                 boolean first;
@@ -132,13 +132,27 @@ public final class BhFrameGenController {
                     lastWritten.put(key, BhGsfgControlBlock.hex(want));
                 }
                 if (changed || first) {
-                    Log.i(TAG, "control " + t + " <- " + s.toBlock().describe()
+                    Log.i(TAG, "control " + t + " <- " + BhGsfgControlBlock.fromBytes(want).describe()
                             + " [" + BhGsfgControlBlock.hex(want) + "]" + (changed ? " (written)" : " (already set)"));
                     writeStatus(fd, t, want, changed);
                 }
             } catch (Throwable th) {
                 Log.w(TAG, "control write failed for " + t, th);
             }
+        }
+    }
+
+    /** First 11 bytes of the control file (zero-padded when shorter). */
+    static byte[] readCurrent(File f) throws IOException {
+        byte[] cur = new byte[BhGsfgControlBlock.SIZE];
+        RandomAccessFile raf = new RandomAccessFile(f, "r");
+        try {
+            raf.seek(0);
+            int n = raf.read(cur);
+            if (n < 0) n = 0;
+            return cur;
+        } finally {
+            raf.close();
         }
     }
 
