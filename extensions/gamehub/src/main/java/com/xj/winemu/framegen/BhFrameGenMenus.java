@@ -146,6 +146,11 @@ public final class BhFrameGenMenus {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showDiagnostics(host, fd); }
                 }));
+            box.addView(row(host, "Root diagnostics" + (s.autoDiag ? "  (auto-capture ON)" : ""),
+                "quick status, full report, capture while you play",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showRootDiagMenu(host, fd); }
+                }));
 
             box.addView(body(host,
                 "Tip: the host display runs at 120 Hz, so output tops out near 120 fps: \u00d76 only makes sense when the game itself runs at ~20 fps or less (try \u00d73 or Adaptive 120). On PanVK or other custom drivers start with a fixed Max \u00d7N - Adaptive relies on GPU timestamp queries."));
@@ -326,8 +331,12 @@ public final class BhFrameGenMenus {
         sb.append(st.isFile() ? readSmall(st) : "(none yet - start a game with GSFG enabled)\n");
         sb.append("\nVerify live: logcat -s gamescope  (look for \"GSFG 1.1 interpolation multiplier set to 6x\")\n");
 
+        showText(host, "GSFG diagnostics", sb.toString());
+    }
+
+    private static void showText(final Activity host, String title, final String text) {
         TextView tv = new TextView(host);
-        tv.setText(sb.toString());
+        tv.setText(text);
         tv.setTextColor(COL_TEXT);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
@@ -338,17 +347,101 @@ public final class BhFrameGenMenus {
         sv.addView(tv);
 
         new AlertDialog.Builder(host)
-            .setTitle("GSFG diagnostics")
+            .setTitle(title)
             .setView(sv)
             .setPositiveButton("Copy", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     ClipboardManager cm = (ClipboardManager) host.getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gsfg-diagnostics", sb.toString()));
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gsfg-diagnostics", text));
                     Toast.makeText(host, "Copied", Toast.LENGTH_SHORT).show();
                 }
             })
             .setNegativeButton("Close", null)
             .show();
+    }
+
+    // ── root diagnostics (built in; runs the embedded script through su) ──
+
+    private interface RootJob { BhGsfgRoot.Out run(); }
+
+    private static void showRootDiagMenu(final Activity host, final File fd) {
+        final BhGsfgSettings s = BhGsfgSettings.load(fd);
+        String[] items = {
+            "Quick status of the running game (2 s)",
+            "Full report (about 30-60 s)",
+            "Start a capture while I play (5 min)",
+            "Live findings of the last capture",
+            "Stop the capture and pack .tar.gz",
+            "Auto-capture every game session: " + (s.autoDiag ? "ON (tap to turn off)" : "OFF (tap to turn on)")
+        };
+        new AlertDialog.Builder(host)
+            .setTitle("Root diagnostics")
+            .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int which) {
+                    switch (which) {
+                        case 0:
+                            runRootAsync(host, "Quick status", new RootJob() {
+                                @Override public BhGsfgRoot.Out run() { return BhGsfgDiag.quick(fd); }
+                            });
+                            break;
+                        case 1:
+                            runRootAsync(host, "Full report", new RootJob() {
+                                @Override public BhGsfgRoot.Out run() { return BhGsfgDiag.fullReport(fd); }
+                            });
+                            break;
+                        case 2:
+                            runRootAsync(host, "Capture", new RootJob() {
+                                @Override public BhGsfgRoot.Out run() { return BhGsfgDiag.startCapture(fd, BhGsfgDiag.AUTO_CAPTURE_SECONDS); }
+                            });
+                            break;
+                        case 3:
+                            runRootAsync(host, "Live findings", new RootJob() {
+                                @Override public BhGsfgRoot.Out run() { return BhGsfgDiag.liveFindings(); }
+                            });
+                            break;
+                        case 4:
+                            runRootAsync(host, "Stop and pack", new RootJob() {
+                                @Override public BhGsfgRoot.Out run() { return BhGsfgDiag.stopAndPack(fd); }
+                            });
+                            break;
+                        default:
+                            s.autoDiag = !s.autoDiag;
+                            s.save(fd);
+                            Toast.makeText(host, "Auto-capture " + (s.autoDiag ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+                            render(host);
+                            break;
+                    }
+                }
+            })
+            .show();
+    }
+
+    private static void runRootAsync(final Activity host, final String title, final RootJob job) {
+        Toast.makeText(host, title + ": running as root (grant the root prompt if it appears)...", Toast.LENGTH_LONG).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                BhGsfgRoot.Out o;
+                try {
+                    o = job.run();
+                } catch (Throwable t) {
+                    o = new BhGsfgRoot.Out(-1, "error: " + t, false);
+                }
+                final String shown = formatRoot(o);
+                host.runOnUiThread(new Runnable() {
+                    @Override public void run() { showText(host, title, shown); }
+                });
+            }
+        }, "BhGsfgRootJob").start();
+    }
+
+    private static String formatRoot(BhGsfgRoot.Out o) {
+        if (o.code == -1) {
+            return "Root is not available to BannerHub. Grant root in your root manager (Magisk / KernelSU) and retry.\n\n" + o.text;
+        }
+        if (o.timedOut) {
+            return "Timed out (no answer from su or the script took too long).\n\n" + o.text;
+        }
+        return o.text + (o.code != 0 ? "\n(exit code " + o.code + ")" : "");
     }
 
     private static String readSmall(File f) {

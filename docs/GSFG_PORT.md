@@ -78,6 +78,19 @@ Dialog → **Restore stock**, or untick *Enable*. By hand, for each of `libGameS
 * Adaptive mode needs GPU timestamp queries; on a driver without them use **Fixed**.
 * `.adpkg.zip` (meta.json + `libvulkan_panfrost.so`) is recognised by Components as a GPU driver.
 
+## Built-in root diagnostics
+
+GSFG dialog -> **Root diagnostics** (grant root to BannerHub in Magisk/KernelSU once). The diagnostics script
+(`tools/gsfg_diag.sh`) is embedded in the app (`BhGsfgDiagScript`, regenerate with `python3 tools/gen_diag_class.py`
+after editing it) and run through `su`:
+
+* **Quick status of the running game** - is the new engine really loaded (content hash of the mapped library), which
+  host driver, what the control file says (decoded), present-rate heartbeat of the X server, plain-language hints.
+  Leave the game running in the background (Home, do not close) and open the dialog.
+* **Full report**, **Start a capture while I play** (5 min, background), **Live findings**, **Stop the capture and pack .tar.gz**
+  (output in `/sdcard/Download/gsfg_diag/`, newest 5 captures/archives kept).
+* **Auto-capture every game session** (off by default): starts the 5-minute capture at each session start, no manual step.
+
 ## Choosing a multiplier (measured on a Dimensity 8200 / Mali-G610 with PanVK)
 
 The host X server window runs at **120 Hz** (`host window config: ... framerate=120`), so output tops out near 115-120 fps.

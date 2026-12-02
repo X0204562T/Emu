@@ -59,6 +59,20 @@ public final class BhFrameGenController {
             if (ctx == null) return;
             File fd = filesDirOf(ctx);
             BhGsfgSettings s = BhGsfgSettings.load(fd);
+            if (s.autoDiag) {
+                // root diagnostics capture for this session; off the calling thread (su may prompt)
+                final File fdd = fd;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            BhGsfgRoot.Out o = BhGsfgDiag.startCapture(fdd, BhGsfgDiag.AUTO_CAPTURE_SECONDS);
+                            Log.i(TAG, "auto diagnostics: " + o);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "auto diagnostics failed", t);
+                        }
+                    }
+                }, "BhGsfgAutoDiag").start();
+            }
             if (!s.enabled) {
                 sessionActive = false;
                 return;

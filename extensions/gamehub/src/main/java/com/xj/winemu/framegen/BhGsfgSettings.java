@@ -35,6 +35,8 @@ public final class BhGsfgSettings {
     public boolean forceOn        = false;
     /** true: leave flow scale / preset bytes to the in-game preset slider. */
     public boolean flowFromStock  = false;
+    /** true: start a root diagnostics capture automatically at every game session start. */
+    public boolean autoDiag       = false;
 
     public static File dir(File filesDir) {
         return new File(filesDir, DIR);
@@ -68,6 +70,7 @@ public final class BhGsfgSettings {
         s.sourceFpsLimit = clamp(parseInt(p.getProperty("sourceFpsLimit"), 0), 0, 480);
         s.forceOn        = "true".equalsIgnoreCase(trim(p.getProperty("forceOn")));
         s.flowFromStock  = "true".equalsIgnoreCase(trim(p.getProperty("flowFromStock")));
+        s.autoDiag       = "true".equalsIgnoreCase(trim(p.getProperty("autoDiag")));
         return s;
     }
 
@@ -85,6 +88,7 @@ public final class BhGsfgSettings {
         p.setProperty("sourceFpsLimit", String.valueOf(sourceFpsLimit));
         p.setProperty("forceOn", String.valueOf(forceOn));
         p.setProperty("flowFromStock", String.valueOf(flowFromStock));
+        p.setProperty("autoDiag", String.valueOf(autoDiag));
         File tmp = new File(d, FILE + ".tmp");
         FileOutputStream out = null;
         try {
