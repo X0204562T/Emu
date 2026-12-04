@@ -37,6 +37,10 @@ public final class BhGsfgSettings {
     public boolean flowFromStock  = false;
     /** true: start a root diagnostics capture automatically at every game session start. */
     public boolean autoDiag       = false;
+    /** Authoritative mode (default): frame generation on/off. Set from the in-game GSFG panel or the dialog. */
+    public boolean fgOn           = true;
+    /** false (default): the BannerHub panel / dialog own every control-file field. true: follow the in-game sidebar. */
+    public boolean followStock    = false;
 
     public static File dir(File filesDir) {
         return new File(filesDir, DIR);
@@ -71,6 +75,8 @@ public final class BhGsfgSettings {
         s.forceOn        = "true".equalsIgnoreCase(trim(p.getProperty("forceOn")));
         s.flowFromStock  = "true".equalsIgnoreCase(trim(p.getProperty("flowFromStock")));
         s.autoDiag       = "true".equalsIgnoreCase(trim(p.getProperty("autoDiag")));
+        s.fgOn           = !"false".equalsIgnoreCase(trim(p.getProperty("fgOn")));      // default true
+        s.followStock    = "true".equalsIgnoreCase(trim(p.getProperty("followStock")));
         return s;
     }
 
@@ -89,6 +95,8 @@ public final class BhGsfgSettings {
         p.setProperty("forceOn", String.valueOf(forceOn));
         p.setProperty("flowFromStock", String.valueOf(flowFromStock));
         p.setProperty("autoDiag", String.valueOf(autoDiag));
+        p.setProperty("fgOn", String.valueOf(fgOn));
+        p.setProperty("followStock", String.valueOf(followStock));
         File tmp = new File(d, FILE + ".tmp");
         FileOutputStream out = null;
         try {
@@ -113,7 +121,7 @@ public final class BhGsfgSettings {
 
     public BhGsfgControlBlock toBlock() {
         BhGsfgControlBlock c = new BhGsfgControlBlock();
-        c.enabled        = enabled;
+        c.enabled        = fgOn;
         c.flowScale      = flowScale;
         c.sourceFpsLimit = sourceFpsLimit;
         if (adaptive) {
@@ -129,6 +137,7 @@ public final class BhGsfgSettings {
     // ── presets (starting points tuned for a Mali-G610, NOT measured) ─────
 
     public void applyPreset(String name) {
+        fgOn = true;
         if ("quality".equals(name)) {
             adaptive = false; multiplier = 2; flowScale = 0.75f; sourceFpsLimit = 0;
         } else if ("performance".equals(name)) {

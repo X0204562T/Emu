@@ -37,6 +37,23 @@ public final class BhGsfgMerge {
         byte[] out = Arrays.copyOf(cur, cur.length);
         ByteBuffer b = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
 
+        if (!s.followStock) {
+            // Authoritative mode: on-device capture showed the launcher's sidebar does not reliably reach the engine
+            // (and its slider stops at x4), so the BannerHub panel / dialog own every field.
+            b.putShort(0, (short) Math.max(0, Math.min(s.sourceFpsLimit, 0xFFFF)));   // 0 = unlimited
+            out[2] = (byte) (s.fgOn ? 1 : 0);
+            b.putFloat(3, BhGsfgControlBlock.clampFlow(s.flowScale));
+            out[7] = 0;
+            if (s.adaptive) {
+                out[8] = 0;
+                b.putShort(9, (short) Math.max(1, Math.min(0xFFFF, s.targetFps)));
+            } else {
+                out[8] = (byte) Math.max(BhGsfgControlBlock.MULT_MIN, Math.min(BhGsfgControlBlock.MULT_MAX, s.multiplier));
+                b.putShort(9, (short) 0);
+            }
+            return out;
+        }
+
         // source FPS limit
         if (s.sourceFpsLimit > 0) b.putShort(0, (short) Math.min(s.sourceFpsLimit, 0xFFFF));
 

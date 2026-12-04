@@ -142,6 +142,19 @@ public final class BhGsfgDiag {
                 sb.append("Adaptive mode: the engine measures GPU time with timestamp queries; if the driver has none it can fall back to no generation - try a fixed Max x-N.\n");
             }
         }
+        Matcher xe = Pattern.compile("XERR:\\s*total=(\\d+)\\s+last10s=(-?\\d+)").matcher(raw);
+        if (xe.find()) {
+            int total = Integer.parseInt(xe.group(1));
+            int last = Integer.parseInt(xe.group(2));
+            if (last >= 5) {
+                sb.append("X server: ").append(last).append(" descriptor-set failures in the last 10 s (VK_ERROR_FRAGMENTED_POOL): each drops a frame "
+                        + "= black flicker. Seen with PanVK as the host driver at a high present rate. Try a lower multiplier or the system driver.\n");
+            } else if (last == 0 && total > 0) {
+                sb.append("X server: no descriptor-set failures in the last 10 s (").append(total).append(" earlier in the buffer) - this setting looks clean.\n");
+            } else if (last < 0 && total >= 20) {
+                sb.append("X server: ").append(total).append(" descriptor-set failures in the logcat buffer (cannot tell how recent): black-frame flicker source.\n");
+            }
+        }
         if (raw.matches("(?s).*DRIVER: .*(panfrost|panvk|freedreno|turnip).*")) {
             sb.append("A custom driver file is in use (PanVK / renamed driver). To isolate problems, test once with the system driver.\n");
         } else if (raw.contains("DRIVER: system HAL")) {

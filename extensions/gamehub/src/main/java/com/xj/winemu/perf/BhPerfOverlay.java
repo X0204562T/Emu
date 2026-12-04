@@ -85,6 +85,7 @@ public final class BhPerfOverlay {
         // overlay logic so a disabled overlay can never skip it; fully self-guarded.
         try {
             com.xj.winemu.framegen.BhFrameGenController.get().onSessionStart(activity);
+            com.xj.winemu.framegen.BhFrameGenPanel.attach(activity);   // in-game GSFG panel (own sidebar)
         } catch (Throwable t) {
             android.util.Log.w(TAG, "gsfg session start failed", t);
         }
@@ -143,6 +144,7 @@ public final class BhPerfOverlay {
     public static void revertAndDetach(final Activity activity) {
         try {
             com.xj.winemu.framegen.BhFrameGenController.get().onSessionEnd();
+            com.xj.winemu.framegen.BhFrameGenPanel.detach(activity);
         } catch (Throwable t) {
             android.util.Log.w(TAG, "gsfg session end failed", t);
         }

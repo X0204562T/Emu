@@ -78,9 +78,9 @@ public final class BhFrameGenMenus {
 
             LinearLayout box = column(host);
             box.addView(body(host,
-                "GameHub's newer GameScope engine (GSFG 1.1), up to \u00d76. The in-game overlay keeps control of on/off, "
-              + "\u00d72/\u00d73 and its FPS limit; its maximum (\u00d74) becomes the multiplier set here. "
-              + "Turn frame generation on in the game's own settings. Applies the next time a PC game starts."));
+                "GameHub's newer GameScope engine (GSFG 1.1), up to \u00d76. In the game a small \"GSFG\" chip appears at the "
+              + "left edge: tap it for on/off, \u00d72\u2013\u00d76 / Auto, flow preset and FPS limit (the stock sidebar stops at "
+              + "\u00d74 and does not control this engine). Takes effect when a PC game starts."));
 
             if (installed) {
                 box.addView(colored(host, "Engine: GSFG 1.1 installed \u2713", COL_OK));
@@ -117,8 +117,13 @@ public final class BhFrameGenMenus {
             box.addView(row(host, "Multiplier", modeText, new View.OnClickListener() {
                 @Override public void onClick(View v) { pickMode(host, fd, s); }
             }));
+            box.addView(row(host, "Control",
+                s.followStock ? "Follow the in-game sidebar (experimental)" : "BannerHub panel (the chip in the game)",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickControl(host, fd, s); }
+                }));
             box.addView(row(host, "Frame generation on/off",
-                s.forceOn ? "Always on" : "Follow the in-game toggle",
+                s.followStock ? (s.forceOn ? "Always on" : "Follow the in-game toggle") : (s.fgOn ? "On" : "Off"),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickForceOn(host, fd, s); }
                 }));
@@ -128,13 +133,13 @@ public final class BhFrameGenMenus {
                 }));
             }
             box.addView(row(host, "Flow scale (motion resolution)",
-                s.flowFromStock ? "Use the in-game preset"
+                (s.followStock && s.flowFromStock) ? "Use the in-game preset"
                     : String.format(Locale.US, "%.2f  (%d%%)", s.flowScale, Math.round(s.flowScale * 100f)),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickFlow(host, fd, s); }
                 }));
             box.addView(row(host, "Source FPS limit",
-                s.sourceFpsLimit == 0 ? "Use the in-game limit" : s.sourceFpsLimit + " fps",
+                s.sourceFpsLimit == 0 ? (s.followStock ? "Use the in-game limit" : "Off") : s.sourceFpsLimit + " fps",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickSrcLimit(host, fd, s); }
                 }));
@@ -259,12 +264,34 @@ public final class BhFrameGenMenus {
     }
 
     private static void pickForceOn(final Activity host, final File fd, final BhGsfgSettings s) {
-        String[] labels = { "Follow the in-game toggle", "Always on (ignore the in-game toggle)" };
+        final boolean follow = s.followStock;
+        String[] labels = follow
+            ? new String[] { "Follow the in-game toggle", "Always on (ignore the in-game toggle)" }
+            : new String[] { "Off", "On" };
+        int checked = follow ? (s.forceOn ? 1 : 0) : (s.fgOn ? 1 : 0);
         new AlertDialog.Builder(host)
             .setTitle("Frame generation on/off")
-            .setSingleChoiceItems(labels, s.forceOn ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+            .setSingleChoiceItems(labels, checked, new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int which) {
-                    s.forceOn = (which == 1);
+                    if (follow) s.forceOn = (which == 1); else s.fgOn = (which == 1);
+                    s.save(fd);
+                    d.dismiss();
+                    render(host);
+                }
+            })
+            .show();
+    }
+
+    private static void pickControl(final Activity host, final File fd, final BhGsfgSettings s) {
+        String[] labels = {
+            "BannerHub panel (the GSFG chip in the game) - recommended",
+            "Follow the in-game sidebar (experimental: x4 there = your max here)"
+        };
+        new AlertDialog.Builder(host)
+            .setTitle("Who controls frame generation")
+            .setSingleChoiceItems(labels, s.followStock ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int which) {
+                    s.followStock = (which == 1);
                     s.save(fd);
                     d.dismiss();
                     render(host);

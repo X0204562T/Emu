@@ -11,7 +11,7 @@
 #   sh gsfg_diag.sh pack            tar.gz what exists right now
 #
 # Writes ONLY to /sdcard/Download/gsfg_diag/ . Nothing on the system is modified.
-VER="gsfg_diag 2.1"
+VER="gsfg_diag 2.2"
 PATH="$PATH:/system/bin:/system/xbin:/vendor/bin:/data/adb/magisk:/data/adb/ksu/bin:/sbin"
 export PATH
 OUT="${OUT:-/sdcard/Download/gsfg_diag}"
@@ -456,6 +456,12 @@ quick_report() {
   [ "$found" = 1 ] || echo "NOGAME: no running game process with the GameScope engine (start the game, leave it running)"
   echo "-- X server present path (heartbeat = presents since the previous heartbeat)"
   if have logcat; then logcat -d 2>/dev/null | grep -a -E 'x11vk heartbeat|host window config' | tail -n 4 | cut -c1-250; fi
+  if have logcat; then
+    xt=$(logcat -d 2>/dev/null | grep -a -c 'pvkAllocateDescriptorSets')
+    ts10=$(date -d "@$(( $(date +%s) - 10 ))" '+%m-%d %H:%M:%S.000' 2>/dev/null)
+    if [ -n "$ts10" ]; then x10=$(logcat -d -t "$ts10" 2>/dev/null | grep -a -c 'pvkAllocateDescriptorSets'); else x10=-1; fi
+    echo "XERR: total=$xt last10s=$x10  (X-server descriptor-set allocation failures; each one is a dropped/black frame)"
+  fi
   for d in "$DATA"/*; do
     [ -d "$d/files/usr" ] || continue
     ls "$d"/files/usr/lib/libGameScope* >/dev/null 2>&1 || continue

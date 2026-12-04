@@ -28,11 +28,13 @@ no manifest or resource changes, so it cannot break the existing patches.
    The engine is **not bundled**: import your own `libGameScopeV2.so` from GameHub ORI (`files/usr/lib/`, 1673504 bytes
    for the build this was analysed on). It is validated (aarch64 ELF, Vulkan ICD, contains `GSFG 1.1`) before use.
 2. The engine mmaps the file named by `GAMESCOPE_CONTROL_PATH` (PROT_READ, MAP_SHARED) and reads it live. The launcher's
-   in-game overlay writes the **same 11-byte layout** (verified: toggling frame generation wrote enable=0 / multiplier=4 into
-   bytes 2 / 8), so the `:pcengine` process does not overwrite the file: once a second it **merges** (see `BhGsfgMerge`):
-   the in-game toggle, ×2/×3 and FPS limit pass through; the in-game maximum (×4) becomes the multiplier configured in the
-   GSFG dialog (up to ×6); flow scale is ours unless "use the in-game preset" is chosen; Adaptive mode ignores the in-game
-   multiplier. The merge is idempotent, so nothing flaps and an already-matching file is never rewritten.
+   own sidebar is a poor controller for it: its slider stops at x4, and in an on-device capture only its FPS-limit change ever
+   reached the file (enable / multiplier changes did not). So by default (**authoritative mode**) the BannerHub panel and
+   dialog own every field and the `:pcengine` watcher (250 ms tick, cached /proc scan) keeps the 11 bytes equal to them.
+   The in-game **"GSFG" chip** (left edge, same sub-window technique as the perf overlay) expands to: on/off, x2-x6 / Auto,
+   flow preset (Eco 0.25 / Flow 0.35 / Bal 0.5 / Boost 0.6 / Clear 0.75 / Max 1.0) and FPS limit (Off/20/24/30/40/45/60).
+   Optional **follow-sidebar mode** (dialog -> Control) merges instead (see `BhGsfgMerge`): in-game toggle, x2/x3 and FPS
+   limit pass through, the in-game maximum (x4) becomes the configured multiplier. Both modes are idempotent.
 3. With GSFG disabled the new code does nothing (stock behaviour).
 
 ### Control block (reverse-engineered from the engine's AArch64 code, little endian)
@@ -61,7 +63,7 @@ it measures GPU time with timestamp queries.
 1. Put `libGameScopeV2.so` (GameHub ORI) in `/sdcard/Download/` or in the app's `Android/data/<pkg>/files/`.
 2. Banner Tools → **GSFG** → Install engine → tick **Enable GSFG 1.1** → pick Fixed ×6 (or a preset).
 3. In the game's stock settings, turn frame generation on once (so the launcher exports `GAMESCOPE_CONTROL_PATH`; confirmed on 6.3.1: `usr/etc/gamescope.control`).
-4. Start the game. Switch ×2 / ×3 / ×max live with the in-game overlay. Verify: `logcat -s gamescope` should show `GSFG 1.1 interpolation multiplier set to 6x`.
+4. Start the game. Use the GSFG chip to switch on/off, multiplier, flow preset and FPS limit live. Verify: `logcat -s gamescope` should show `GSFG 1.1 interpolation multiplier set to 6x`.
 
 Prefer the app-specific folder shown in the dialog (`/sdcard/Android/data/<pkg>/files/`). If you copy into the app's private
 folder as root, do NOT leave `bh_gsfg` owned by root (settings could not be saved): `chown -R <app uid>:<app uid>` it.
@@ -90,6 +92,16 @@ after editing it) and run through `su`:
 * **Full report**, **Start a capture while I play** (5 min, background), **Live findings**, **Stop the capture and pack .tar.gz**
   (output in `/sdcard/Download/gsfg_diag/`, newest 5 captures/archives kept).
 * **Auto-capture every game session** (off by default): starts the 5-minute capture at each session start, no manual step.
+
+## The flicker (black frames) - root cause found
+
+The launcher's X server (`winemu-xserver`, host process) logs `build_ahb_entry:1530 pvkAllocateDescriptorSets(...) -> -12`
+(VK_ERROR_FRAGMENTED_POOL) whenever it cannot build a descriptor set for an AHardwareBuffer frame produced by the engine.
+In a x6 run on PanVK that was ~75 failures per second against ~134 presents per second (2145 in two minutes) - the same
+fraction as the black frames measured in a screen recording (54 %). The host process uses the same custom driver
+(PanVK's `mali-compiler` thread runs in `:pcengine`), and the old engine at x2 (60 presents/s) produced none. This cannot be
+fixed from the extension; mitigations are a lower multiplier or the system driver. Quick status reports the failure count
+(`XERR`) for the last 10 s, so each setting can be judged objectively.
 
 ## Choosing a multiplier (measured on a Dimensity 8200 / Mali-G610 with PanVK)
 

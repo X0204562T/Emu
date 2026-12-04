@@ -46,6 +46,9 @@ public final class BhFrameGenController {
     volatile File procRoot = new File("/proc");
     private Thread watcher;
     private long lastQuietLog = 0L;
+    private long lastScanMs = 0L;
+    private List<BhGsfgProcScan.Target> cachedTargets = new java.util.ArrayList<BhGsfgProcScan.Target>();
+    private static final long TICK_MS = 250L;
 
     private BhFrameGenController() {}
 
@@ -102,6 +105,8 @@ public final class BhFrameGenController {
     public void onSessionEnd() {
         sessionActive = false;
         synchronized (lock) { lastWritten.clear(); }
+        cachedTargets = new java.util.ArrayList<BhGsfgProcScan.Target>();
+        lastScanMs = 0L;
     }
 
     // ── watcher ──────────────────────────────────────────────────────────
@@ -115,7 +120,7 @@ public final class BhFrameGenController {
                 Log.w(TAG, "tick failed", t);
             }
             try {
-                Thread.sleep(1000L);
+                Thread.sleep(TICK_MS);
             } catch (InterruptedException e) {
                 return;
             }
@@ -125,7 +130,15 @@ public final class BhFrameGenController {
     void tick(File fd) {
         BhGsfgSettings s = BhGsfgSettings.load(fd);          // re-read: live changes
         if (!s.enabled) return;
-        List<BhGsfgProcScan.Target> targets = BhGsfgProcScan.find(procRoot);
+        // /proc is rescanned every 1 s while no target is known, every 3 s afterwards; the control file itself is
+        // re-checked on every 250 ms tick so panel changes apply almost instantly
+        long now = System.currentTimeMillis();
+        long every = cachedTargets.isEmpty() ? 1000L : 3000L;
+        if (now - lastScanMs >= every) {
+            cachedTargets = BhGsfgProcScan.find(procRoot);
+            lastScanMs = now;
+        }
+        List<BhGsfgProcScan.Target> targets = cachedTargets;
         if (targets.isEmpty()) {
             quietLog("no game process with a GameScope control path yet");
             return;
